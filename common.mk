@@ -3,8 +3,6 @@ OUTD = outd
 OUT = out
 OUTR = outr
 
-SRCS = ../../backward.cpp main.cpp
-
 CXX = g++
 CXXFLAGS = -std=c++23
 LDFLAGS =
@@ -15,8 +13,8 @@ release: $(OUT)
 
 retail: $(OUTR)
 
-$(OUTD): $(SRCS)
-	$(CXX) $(CXXFLAGS) -g -DBACKWARD_HAS_BFD=1 $(SRCS) -o $@ -lbfd -ldl $(LDFLAGS)
+$(OUTD): main.cpp
+	$(CXX) $(CXXFLAGS) main.cpp -o $@ -g -fsanitize=address,undefined -fno-omit-frame-pointer $(LDFLAGS)
 
 $(OUT): main.cpp
 	$(CXX) $(CXXFLAGS) main.cpp -o $@ -O3 -g -static -static-libgcc -static-libstdc++ -fno-exceptions $(LDFLAGS)
@@ -28,7 +26,7 @@ clean:
 	rm -f $(OUTD) $(OUT) $(OUTR)
 
 run-debug:
-	./outd
+	ASAN_OPTIONS=handle_abort=1:detect_leaks=0 ./outd
 
 run-release:
 	./out

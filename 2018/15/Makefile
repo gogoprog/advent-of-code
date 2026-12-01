@@ -1,4 +1,4 @@
 include ../../common.mk
 
-CXXFLAGS =
+CXXFLAGS = -std=c++17
 
