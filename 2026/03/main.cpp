@@ -33,8 +33,6 @@ struct Context {
 
         Set<Coord> trees;
 
-        Set<Set<Coord>> solutions;
-
         grid.for_each([&](auto pos, auto value) {
             if (value == '#') {
                 trees.insert(pos);
@@ -43,32 +41,19 @@ struct Context {
 
         for (auto tree1 : trees) {
             for (auto tree2 : trees) {
-                if (tree1 != tree2) {
+                auto delta = tree2 - tree1;
 
-                    auto delta = tree2 - tree1;
+                if (delta.x > 0 && delta.y >= 0) {
+                    auto pos3 = tree1 + Coord{-delta.y, delta.x};
+                    auto pos4 = pos3 + delta;
 
-                    if (delta.x >= 0 && delta.y >= 0) {
-                        auto pos1 = tree1;
-                        auto pos2 = tree2;
-                        auto pos3 = tree1 + Coord{-delta.y, delta.x};
-                        auto pos4 = pos3 + delta;
-
-                        if (grid.isValid(pos3) && grid.isValid(pos4)) {
-                            if (grid.get(pos3) == '#' && grid.get(pos4) == '#') {
-                                Set<Coord> sol;
-                                sol.insert(pos1);
-                                sol.insert(pos2);
-                                sol.insert(pos3);
-                                sol.insert(pos4);
-                                solutions.insert(sol);
-                            }
-                        }
+                    if (grid.safeGet(pos3) == '#' && grid.safeGet(pos4) == '#') {
+                        result++;
                     }
                 }
             }
         }
 
-        result = solutions.size();
         log << "Part2: " << result << endl;
     }
 };

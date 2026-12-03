@@ -762,6 +762,12 @@ struct Grid {
         return lines[coord.y][coord.x];
     }
 
+    inline char safeGet(const Coord coord) const {
+        if (!isValid(coord))
+            return 0;
+        return lines[coord.y][coord.x];
+    }
+
     void parse(auto _lines) {
         lines = {};
         rs::copy(_lines, std::back_inserter(lines));
