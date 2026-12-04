@@ -10,15 +10,11 @@ struct Context {
 
         for (int i = 1; i <= tlen; i++) {
             bool valid = true;
-
             for (int j = 0; j < i; j++) {
                 auto c = target[j];
-
                 char unknown = 0;
-
                 int k = j + i;
                 while (k < tlen) {
-
                     auto t = target[k];
                     k += i;
 
@@ -29,9 +25,7 @@ struct Context {
                             valid = false;
                             break;
                         }
-                    } else
-
-                        if (t != '?' && t != c) {
+                    } else if (t != '?' && t != c) {
                         valid = false;
                         break;
                     }
@@ -42,7 +36,6 @@ struct Context {
             }
 
             if (valid) {
-                auto v = target.substr(0, i);
                 return i;
             }
         }
