@@ -106,6 +106,10 @@ template <typename INT = int> struct Point {
     inline INT manhattan() const {
         return std::abs(x) + std::abs(y);
     }
+
+    Uint64 squareLength() const {
+        return x * x + y * y;
+    }
 };
 
 template <typename INT> Point<INT> operator+(const Point<INT> &a, const Point<INT> &b) {
@@ -473,6 +477,9 @@ inline int64_t parseInt(StringView line) {
     if (c == '-') {
         std::from_chars(line.data() + 1, line.data() + line.size(), result);
         return -result;
+    } else if (c == '+') {
+        std::from_chars(line.data() + 1, line.data() + line.size(), result);
+        return result;
     }
 
     std::from_chars(line.data(), line.data() + line.size(), result);
@@ -735,6 +742,14 @@ inline constexpr __to_int to_int{};
 template <input_range _Range> auto operator|(_Range &&__r, __to_int s) {
     auto line = getStringView(__r);
     return parseInt(line);
+}
+
+struct __to_coord {};
+inline constexpr __to_coord to_coord{};
+template <input_range _Range> auto operator|(_Range &&__r, __to_coord s) {
+    auto line = getStringView(__r);
+    auto ints = line | rv::split_string_view(',');
+    return Coord{int(ints | rv::get0 | rv::to_int), int(ints | rv::get1 | rv::to_int)};
 }
 
 } // namespace views
