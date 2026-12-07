@@ -20,6 +20,7 @@ struct Context {
 
     Coords coords;
     Map<StringView, bool> resolved;
+    Set<StringView> resolvedSet;
 
     struct Rule {
 
@@ -50,25 +51,43 @@ struct Context {
                     return resolved[a];
                 case Type::Between:
                     return resolved[a] && resolved[b];
-                    break;
                 case Type::Next:
                     return resolved[a] && resolved[b];
+            }
+
+            assert(false);
+            return false;
+        }
+
+        void filleRequired(Set<StringView> &required) {
+            switch (type) {
+                case Type::Relative:
+                    required.insert(a);
+                    break;
+                case Type::Between:
+                    required.insert(a);
+                    required.insert(b);
+                    break;
+                case Type::Next:
+                    required.insert(a);
+                    required.insert(b);
                     break;
             }
         }
 
         Type type;
         Coord value;
-        StringView loc;
+        StringView loc{"PORRRRRUT"};
         StringView a;
         StringView b;
     };
 
-    Vector<Rule> rules;
+    Vector<Rule *> rules;
 
     void mark(StringView name, Coord value) {
         coords[name] = value;
         resolved[name] = true;
+        resolvedSet.insert(name);
     }
 
     void parse(auto lines) {
@@ -78,13 +97,12 @@ struct Context {
             auto name = parts | rv::get0;
             auto part2 = parts | rv::get2;
 
-            rules.push_back({});
-            auto &rule = rules.back();
-
             if (part2 == "at") {
                 mark(name, parts | rv::get3 | rv::to_coord);
 
             } else if (part2 == "between") {
+                Rule &rule = *new Rule();
+                rules.push_back(&rule);
                 auto a = (parts | rv::get3);
                 auto b = (parts | rv::get5);
 
@@ -93,52 +111,158 @@ struct Context {
                 rule.a = a;
                 rule.b = b;
 
-                rules.push_back({});
-                auto &rule2 = rules.back();
+                Rule &rule2 = *new Rule();
                 rule2.type = Rule::Type::Next;
+                rule2.loc = a;
                 rule2.a = name;
                 rule2.b = b;
-                rule2.loc = a;
 
-                rules.push_back({});
-                auto &rule3 = rules.back();
+                Rule &rule3 = *new Rule();
                 rule3.type = Rule::Type::Next;
+                rule3.loc = b;
                 rule3.a = a;
                 rule3.b = name;
-                rule3.loc = b;
+
+                rules.push_back(&rule2);
+                rules.push_back(&rule3);
 
             } else {
+                Rule &rule = *new Rule();
+                rules.push_back(&rule);
                 auto other = (parts | rv::get4);
 
-                rule.loc = name;
                 rule.type = Rule::Type::Relative;
+                rule.loc = name;
                 rule.a = other;
                 rule.value = part2 | rv::to_coord;
 
-
-                rules.push_back({});
-                auto &rule2 = rules.back();
+                Rule &rule2 = *new Rule();
                 rule2.type = Rule::Type::Relative;
                 rule2.loc = other;
                 rule2.a = name;
                 rule2.value = rule.value * -1;
+
+                rules.push_back(&rule2);
             }
         }
     }
 
     void finalize() {
+        for (auto rule : rules) {
+            delete rule;
+        }
+    }
+
+    Coord resolve(auto target) {
+
+        Set<StringView> required;
+
+        required.insert(target);
+
+        while (true) {
+            auto before = required;
+            for (auto name : before) {
+                for (auto rule : rules) {
+                    if (rule->loc == name) {
+                        // log << name << endl;
+                        rule->filleRequired(required);
+                    }
+                }
+            }
+
+            if (required == before) {
+                break;
+            }
+        }
+
+        log << required << endl;
+
+        while (!required.empty()) {
+
+            for (auto name : required) {
+                if (resolved[name]) {
+                    required.erase(name);
+                    break;
+                }
+
+                int count = 0;
+                bool skip = false;
+                for (auto rule : rules) {
+
+                    if (!resolved[rule->loc] && rule->canResolve(resolved)) {
+                        mark(rule->loc, rule->getPosition(coords));
+                        // log << "resolved : " << rule->loc << endl;
+                        required.erase(rule->loc);
+                        skip = true;
+                        break;
+                    }
+
+                    if (rule->loc == name) {
+                        count++;
+                        // break;
+                    }
+                }
+
+                if (skip)
+                    break;
+
+                // if (count > 1)
+                //     log << name << " -> " << count << endl;
+            }
+        }
+
+        // log << required << endl;
+
+        // log << coords << endl;
+
+        return coords[target];
+    }
+
+    void resolveAll() {
+
+        Set<Rule *> rules_left;
+
+        for (auto rule : rules) {
+            rules_left.insert(rule);
+        }
+
+        while (true) {
+
+            log << resolvedSet.size() << endl;
+            int before = resolvedSet.size();
+
+            for (auto rule : rules_left) {
+                if (!resolved[rule->loc] && rule->canResolve(resolved)) {
+                    mark(rule->loc, rule->getPosition(coords));
+                    log << "resolved : " << rule->loc << endl;
+                    rules_left.erase(rule);
+                    break;
+                }
+            }
+
+            if (resolvedSet.size() == before)
+                break;
+        }
+
+        for (auto rule : rules_left) {
+            log << rule->loc << " " << int(rule->type) << " " << rule->a << " " << rule->b << endl;
+        }
+
+        // log << coords << endl;
     }
 
     void part1(auto lines) {
-
-        // auto result = getLocation("SHOVEL")->getPosition();
-        // log << "Part1: " << result << endl;
+        auto r = resolve("SHOVEL");
+        log << "Part1: " << r << endl;
     }
 
     void part2(auto lines) {
-        auto result{0_int64};
 
-        log << "Part2: " << result << endl;
+        // mark("X", {0,0});
+        // mark("SDQV", {0,0});
+        resolveAll();
+        // auto r = resolve("X");
+        // log << "Part2: " << r << endl;
     }
 };
 
