@@ -1,0 +1,3 @@
+Seed: hrcqnwdf
+Password start: 1454
+Password length: 16
