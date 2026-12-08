@@ -26,61 +26,71 @@ struct Context {
 
         enum class Type { Relative, Between, Next };
 
-        Coord getPosition(Coords &coords) const {
-
-            Coord cache;
-
-            switch (type) {
-                case Type::Relative:
-                    cache = value + coords[a];
-                    break;
-                case Type::Between:
-                    cache = (coords[a] + coords[b]) / 2;
-                    break;
-                case Type::Next:
-                    cache = coords[b] + (coords[b] - coords[a]);
-                    break;
-            }
-
-            return cache;
-        }
-
-        bool canResolve(Map<StringView, bool> &resolved) const {
-            switch (type) {
-                case Type::Relative:
-                    return resolved[a];
-                case Type::Between:
-                    return resolved[a] && resolved[b];
-                case Type::Next:
-                    return resolved[a] && resolved[b];
-            }
-
-            assert(false);
-            return false;
-        }
-
-        void filleRequired(Set<StringView> &required) {
-            switch (type) {
-                case Type::Relative:
-                    required.insert(a);
-                    break;
-                case Type::Between:
-                    required.insert(a);
-                    required.insert(b);
-                    break;
-                case Type::Next:
-                    required.insert(a);
-                    required.insert(b);
-                    break;
-            }
-        }
-
         Type type;
         Coord value;
-        StringView loc{"PORRRRRUT"};
+        StringView loc{"================"};
         StringView a;
         StringView b;
     };
+
+    Coord resolve(StringView name, const Set<StringView> done) {
+
+        if (resolved[name]) {
+            return coords[name];
+        }
+
+        if (done.find(name) != done.end())
+            return {-1, -1};
+
+        auto done2 = done;
+
+        done2.insert(name);
+        log << name << done << endl;
+
+        for (auto rule : rules) {
+            auto a = rule->a;
+            auto b = rule->b;
+            auto l = rule->loc;
+
+            Coord result{-1, -1};
+
+            if (l == name) {
+                switch (rule->type) {
+                    case Rule::Type::Relative: {
+                        auto ra = resolve(a, done2);
+                        if (ra != Coord{-1, -1}) {
+                            result = rule->value + resolve(a, done2);
+                        }
+                    } break;
+                    case Rule::Type::Between: {
+                        auto ra = resolve(a, done2);
+                        if (ra != Coord{-1, -1}) {
+                            auto rb = resolve(b, done2);
+                            if (rb != Coord{-1, -1}) {
+                                result = (resolve(a, done2) + resolve(b, done2)) / 2;
+                            }
+                        }
+                    } break;
+                    case Rule::Type::Next: {
+                        auto ra = resolve(a, done2);
+                        if (ra != Coord{-1, -1}) {
+                            auto rb = resolve(b, done2);
+                            if (rb != Coord{-1, -1}) {
+                                result = rb + (rb - ra);
+                            }
+                        }
+                    } break;
+                }
+
+                if (result != Coord{-1, -1}) {
+                    mark(name, result);
+                    return result;
+                }
+            }
+        }
+
+        return {-1, -1};
+    }
 
     Vector<Rule *> rules;
 
@@ -88,6 +98,10 @@ struct Context {
         coords[name] = value;
         resolved[name] = true;
         resolvedSet.insert(name);
+
+        if (value == Coord{0, 0}) {
+            // log << "WOOOOT" << endl;
+        }
     }
 
     void parse(auto lines) {
@@ -103,6 +117,7 @@ struct Context {
             } else if (part2 == "between") {
                 Rule &rule = *new Rule();
                 rules.push_back(&rule);
+
                 auto a = (parts | rv::get3);
                 auto b = (parts | rv::get5);
 
@@ -153,116 +168,14 @@ struct Context {
         }
     }
 
-    Coord resolve(auto target) {
-
-        Set<StringView> required;
-
-        required.insert(target);
-
-        while (true) {
-            auto before = required;
-            for (auto name : before) {
-                for (auto rule : rules) {
-                    if (rule->loc == name) {
-                        // log << name << endl;
-                        rule->filleRequired(required);
-                    }
-                }
-            }
-
-            if (required == before) {
-                break;
-            }
-        }
-
-        log << required << endl;
-
-        while (!required.empty()) {
-
-            for (auto name : required) {
-                if (resolved[name]) {
-                    required.erase(name);
-                    break;
-                }
-
-                int count = 0;
-                bool skip = false;
-                for (auto rule : rules) {
-
-                    if (!resolved[rule->loc] && rule->canResolve(resolved)) {
-                        mark(rule->loc, rule->getPosition(coords));
-                        // log << "resolved : " << rule->loc << endl;
-                        required.erase(rule->loc);
-                        skip = true;
-                        break;
-                    }
-
-                    if (rule->loc == name) {
-                        count++;
-                        // break;
-                    }
-                }
-
-                if (skip)
-                    break;
-
-                // if (count > 1)
-                //     log << name << " -> " << count << endl;
-            }
-        }
-
-        // log << required << endl;
-
-        // log << coords << endl;
-
-        return coords[target];
-    }
-
-    void resolveAll() {
-
-        Set<Rule *> rules_left;
-
-        for (auto rule : rules) {
-            rules_left.insert(rule);
-        }
-
-        while (true) {
-
-            log << resolvedSet.size() << endl;
-            int before = resolvedSet.size();
-
-            for (auto rule : rules_left) {
-                if (!resolved[rule->loc] && rule->canResolve(resolved)) {
-                    mark(rule->loc, rule->getPosition(coords));
-                    log << "resolved : " << rule->loc << endl;
-                    rules_left.erase(rule);
-                    break;
-                }
-            }
-
-            if (resolvedSet.size() == before)
-                break;
-        }
-
-        for (auto rule : rules_left) {
-            log << rule->loc << " " << int(rule->type) << " " << rule->a << " " << rule->b << endl;
-        }
-
-        // log << coords << endl;
-    }
-
     void part1(auto lines) {
-        auto r = resolve("SHOVEL");
+        auto r = resolve("SHOVEL", {});
         log << "Part1: " << r << endl;
     }
 
     void part2(auto lines) {
-
-        // mark("X", {0,0});
-        // mark("SDQV", {0,0});
-        resolveAll();
-        // auto r = resolve("X");
-        // log << "Part2: " << r << endl;
+        auto r = resolve("X", {});
+        log << "Part2: " << r << endl;
     }
 };
 
@@ -280,7 +193,7 @@ void process(const char *filename) {
 }
 
 int main() {
-    // process("sample.txt");
+    process("sample.txt");
     process("input.txt");
     return 0;
 }
