@@ -14,6 +14,8 @@ int getch() {
     return ch;
 }
 
+static bool showX = false;
+
 struct Context {
 
     using Coords = Map<StringView, Coord>;
@@ -21,6 +23,32 @@ struct Context {
     Coords coords;
     Map<StringView, bool> resolved;
     Set<StringView> resolvedSet;
+
+    Map<Coord, Set<StringView>> grid;
+
+    Map<StringView, Map<StringView, Coord>> relations;
+
+    Map<StringView, StringView> aliases;
+
+    void addRelation(StringView a, StringView b, Coord c) {
+        relations[a][b] = c;
+        relations[b][a] = c * -1;
+        // log << "relation " << a << " & " << b << endl;
+    }
+
+    bool hasRelation(StringView a, StringView b) {
+        if (relations.find(a) != relations.end()) {
+            return relations[a].find(b) != relations[a].end();
+        }
+        return false;
+    }
+
+    StringView unalias(auto name) {
+        auto r = aliases[name];
+        if (r != "")
+            return r;
+        return name;
+    }
 
     struct Rule {
 
@@ -31,9 +59,30 @@ struct Context {
         StringView loc{"================"};
         StringView a;
         StringView b;
+
+        void print() {
+            log << loc << " ";
+            switch (type) {
+                case Type::Relative:
+                    log << "relative to " << a;
+                    break;
+                case Type::Between:
+                    log << "between " << a << " and " << b;
+                    break;
+                case Type::Next:
+                    log << "next to " << a << " and " << b;
+                    break;
+            }
+
+            log << endl;
+        }
     };
 
-    Coord resolve(StringView name, const Set<StringView> done) {
+    using Rules = Vector<Rule *>;
+
+    Coord resolve(StringView name, const Set<StringView> done, const int depth = 0) {
+
+        name = unalias(name);
 
         if (resolved[name]) {
             return coords[name];
@@ -42,39 +91,43 @@ struct Context {
         if (done.find(name) != done.end())
             return {-1, -1};
 
+        // if(depth > 16) {
+        //     return {-1, -1};
+        // }
+
         auto done2 = done;
 
         done2.insert(name);
-        log << name << done << endl;
+        // log << name << " " << depth << endl;
 
         for (auto rule : rules) {
-            auto a = rule->a;
-            auto b = rule->b;
-            auto l = rule->loc;
+            auto a = unalias(rule->a);
+            auto b = unalias(rule->b);
+            auto l = unalias(rule->loc);
 
             Coord result{-1, -1};
 
             if (l == name) {
                 switch (rule->type) {
                     case Rule::Type::Relative: {
-                        auto ra = resolve(a, done2);
+                        auto ra = resolve(a, done2, depth + 1);
                         if (ra != Coord{-1, -1}) {
-                            result = rule->value + resolve(a, done2);
+                            result = rule->value + resolve(a, done2, depth + 1);
                         }
                     } break;
                     case Rule::Type::Between: {
-                        auto ra = resolve(a, done2);
+                        auto ra = resolve(a, done2, depth + 1);
                         if (ra != Coord{-1, -1}) {
-                            auto rb = resolve(b, done2);
+                            auto rb = resolve(b, done2, depth + 1);
                             if (rb != Coord{-1, -1}) {
-                                result = (resolve(a, done2) + resolve(b, done2)) / 2;
+                                result = (ra + rb) / 2;
                             }
                         }
                     } break;
                     case Rule::Type::Next: {
-                        auto ra = resolve(a, done2);
+                        auto ra = resolve(a, done2, depth + 1);
                         if (ra != Coord{-1, -1}) {
-                            auto rb = resolve(b, done2);
+                            auto rb = resolve(b, done2, depth + 1);
                             if (rb != Coord{-1, -1}) {
                                 result = rb + (rb - ra);
                             }
@@ -95,6 +148,29 @@ struct Context {
     Vector<Rule *> rules;
 
     void mark(StringView name, Coord value) {
+        if (grid[value].size() > 0) {
+            log << "WHAT ? " << grid[value] << " vs " << name << value << endl;
+
+            for (auto other : grid[value]) {
+                {
+                    Rule &rule = *new Rule();
+                    rules.push_back(&rule);
+                    rule.type = Rule::Type::Relative;
+                    rule.loc = name;
+                    rule.a = other;
+                    rule.value = {0, 0};
+                }
+                {
+                    Rule &rule = *new Rule();
+                    rules.push_back(&rule);
+                    rule.type = Rule::Type::Relative;
+                    rule.loc = other;
+                    rule.a = name;
+                    rule.value = {0, 0};
+                }
+            }
+        }
+        grid[value].insert(name);
         coords[name] = value;
         resolved[name] = true;
         resolvedSet.insert(name);
@@ -104,7 +180,29 @@ struct Context {
         }
     }
 
+    void addRelative(auto name, auto other, auto value) {
+
+        Rule &rule = *new Rule();
+        rules.push_back(&rule);
+
+        rule.type = Rule::Type::Relative;
+        rule.loc = name;
+        rule.a = other;
+        rule.value = value;
+
+        addRelation(name, other, rule.value);
+
+        Rule &rule2 = *new Rule();
+        rule2.type = Rule::Type::Relative;
+        rule2.loc = other;
+        rule2.a = name;
+        rule2.value = rule.value * -1;
+        rules.push_back(&rule2);
+    }
+
     void parse(auto lines) {
+        Map<Set<StringView>, Set<StringView>> betweens;
+        Map<StringViews, Set<StringView>> nexts;
 
         for (auto line : lines) {
             auto parts = line | rv::split_string_view(' ');
@@ -141,23 +239,32 @@ struct Context {
                 rules.push_back(&rule2);
                 rules.push_back(&rule3);
 
+                betweens[{a, b}].insert(name);
+                nexts[{name, a}].insert(b);
+                nexts[{a, name}].insert(b);
+                nexts[{b, a}].insert(name);
+
             } else {
-                Rule &rule = *new Rule();
-                rules.push_back(&rule);
                 auto other = (parts | rv::get4);
+                auto value = part2 | rv::to_coord;
+                addRelative(name, other, part2 | rv::to_coord);
+            }
+        }
 
-                rule.type = Rule::Type::Relative;
-                rule.loc = name;
-                rule.a = other;
-                rule.value = part2 | rv::to_coord;
-
-                Rule &rule2 = *new Rule();
-                rule2.type = Rule::Type::Relative;
-                rule2.loc = other;
-                rule2.a = name;
-                rule2.value = rule.value * -1;
-
-                rules.push_back(&rule2);
+        for (auto kv : betweens) {
+            auto name = *kv.second.begin();
+            for (auto name2 : kv.second) {
+                if (name != name2) {
+                    aliases[name2] = name;
+                }
+            }
+        }
+        for (auto kv : nexts) {
+            auto name = *kv.second.begin();
+            for (auto name2 : kv.second) {
+                if (name != name2) {
+                    aliases[name2] = name;
+                }
             }
         }
     }
@@ -173,8 +280,143 @@ struct Context {
         log << "Part1: " << r << endl;
     }
 
+    Rules compute(auto start, auto end) {
+
+        struct Node {
+            StringView current;
+            Set<StringView> path;
+            Rules rules;
+        };
+
+        Queue<Node> q;
+        q.push({{start}, {start}});
+
+        Map<StringView, bool> visited;
+
+        while (!q.empty()) {
+            const auto node = q.front();
+            q.pop();
+
+            if (node.current == end) {
+                return node.rules;
+            }
+
+            if (visited[node.current]) {
+                continue;
+            }
+
+            visited[node.current] = true;
+
+            for (auto rule : rules) {
+
+                auto l = rule->loc;
+                auto a = rule->a;
+                auto b = rule->b;
+
+                auto check_add = [&](auto a) {
+                    if (a != node.current) {
+                        if (a != "") {
+                            if (node.path.find(a) == node.path.end()) {
+                                auto copy = node;
+                                copy.current = a;
+                                copy.path.insert(a);
+                                copy.rules.push_back(rule);
+                                q.push(copy);
+                            }
+                        }
+                    }
+                };
+
+                if (l == node.current) {
+                    check_add(a);
+                    check_add(b);
+                }
+            }
+        }
+
+        return {};
+    }
+
     void part2(auto lines) {
-        auto r = resolve("X", {});
+
+        auto copyrules = rules;
+
+        log << resolvedSet.size() << endl;
+
+        // auto rr = compute("KSHV", "STGTN");
+        // log << rr.size() << endl;
+
+        // for (auto rule : rules) {
+        //     resolve(rule->loc, {});
+        //     resolve(rule->a, {});
+        //     resolve(rule->b, {});
+        // }
+
+        for (int i = 0; i < 2; ++i) {
+            auto r = resolve("X", {});
+            log << resolvedSet.size() << r << endl;
+        }
+
+        // return;
+
+        for (auto start : resolvedSet) {
+            // log << "======================= testing " << start << endl;
+
+            auto rules = compute(start, "X");
+            if (rules.size() > 0) {
+                // log << "OK! " << coords[start] << endl;
+
+                int invalid = 0;
+
+                for (auto rule : rules) {
+                    // rule->print();
+
+                    auto test = [&](auto a) {
+                        if (a != "") {
+                            auto r = resolve(a, {});
+                            if (r == Coord{-1, -1}) {
+                                invalid++;
+                                // log << "because of " << a << endl;
+                            }
+                        }
+                    };
+
+                    test(rule->a);
+                    test(rule->b);
+
+                    // log << (valid ? "valid" : "invalid") << endl;
+
+                    // if (!valid) {
+                    // break;
+                    // }
+                    if (invalid)
+                        break;
+                }
+
+                if (invalid != 0) {
+                    // log << start << " invalid because of " << invalid << endl;
+                }
+                if (!invalid) {
+                    log << start << " VALID " << endl;
+                }
+            }
+        }
+
+        for (int i = 0; i < 2; ++i) {
+            auto r = resolve("X", {});
+            log << resolvedSet.size() << r << endl;
+        }
+
+        // q.push_back({{X}}
+
+        // for (auto rule : rules) {
+
+        //     auto r = resolve(rule->loc, {});
+        //     if (r != Coord{-1, -1}) {
+
+        //     }
+        // }
+        Coord r;
         log << "Part2: " << r << endl;
     }
 };
@@ -193,7 +435,7 @@ void process(const char *filename) {
 }
 
 int main() {
-    process("sample.txt");
+    // process("sample.txt");
     process("input.txt");
     return 0;
 }
