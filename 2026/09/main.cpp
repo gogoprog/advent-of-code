@@ -42,6 +42,16 @@ using Grid3 = Map<Coord, char>;
 struct Context {
 
     Grid grid;
+    Grid3 solution;
+    Uint16 size;
+
+    inline Uint16 toIndex(Coord c) const {
+        return c.y * size + c.x;
+    }
+
+    inline Coord toCoord(Uint16 index) const {
+        return {index % size, index / size};
+    }
 
     Int64 score(Grid3 &grid2) {
         Int64 r = 0;
@@ -59,23 +69,22 @@ struct Context {
         return r;
     }
 
+    void print() {
+        for (int y = 0; y < grid.height; ++y) {
+            for (int x = 0; x < grid.width; ++x) {
+                log << solution[{x, y}];
+            }
+            log << endl;
+        }
+    };
+
     void parse(auto lines) {
         grid.parse(lines);
+        size = grid.width;
     }
 
     void part1(auto lines) {
         auto result{0_int64};
-
-        Map<Coord, char> solution;
-
-        auto print = [&]() {
-            for (int y = 0; y < grid.height; ++y) {
-                for (int x = 0; x < grid.width; ++x) {
-                    log << solution[{x, y}];
-                }
-                log << endl;
-            }
-        };
 
         grid.for_each([&](auto coord, auto c) { solution[coord] = c; });
 
@@ -136,6 +145,309 @@ struct Context {
 
     void part2(auto lines) {
         auto result{0_int64};
+
+        using Path = Vector<Uint16>;
+
+        struct Node {
+            Path path;
+            Vector<char> values;
+            Int8 dir;
+        };
+
+        Queue<Node> q;
+
+        q.push({{0}, {'F'}, S});
+
+        int total = 0;
+
+        for (auto kv : solution) {
+            if (kv.second == '.') {
+                total++;
+            }
+        }
+
+        auto get_value = [&](const Node &node, auto coord) {
+            char c = solution[coord];
+            if (c == '.') {
+                auto it = rs::find(node.path, toIndex(coord));
+                if (it != node.path.end()) {
+                    int index = it - node.path.begin();
+                    return node.values[index];
+                }
+            }
+
+            return c;
+        };
+
+        Node best;
+
+        while (!q.empty()) {
+            const auto node = q.front();
+            q.pop();
+
+            auto current_coord = toCoord(node.path.back());
+            int dir = node.dir;
+
+            Coord next_coord;
+
+            bool process = true;
+
+            auto push_copy = [&](char c, int dir) {
+                auto copy = node;
+                copy.values.push_back(c);
+                copy.path.push_back(toIndex(next_coord));
+                copy.dir = dir;
+                if(0)
+                {
+                    for (auto delta : deltas) {
+                        auto coord = next_coord + delta;
+                        auto c = get_value(copy, coord);
+                        if (c == '.') {
+                            {
+                                Set<int> blockeds;
+                                Set<int> valids;
+
+                                for (int dir = 0; dir < 4; dir++) {
+                                    auto c2 = get_value(copy, coord + deltas[dir]);
+
+                                    if (blockers_from_dir[dir].contains(c2)) {
+                                        blockeds.insert(dir);
+                                    }
+
+                                    if (valids_from_dir[dir].contains(c2)) {
+                                        valids.insert(dir);
+                                    }
+                                }
+
+                                if (blockeds.size() == 2) {
+                                    auto shape = shapes_from_block[blockeds];
+
+                                    if (shape) {
+                                        copy.path.push_back(toIndex(coord));
+                                        copy.values.push_back(shape);
+                                    }
+                                }
+                                if (valids.size() == 2) {
+                                    auto shape = shapes_from_valid[valids];
+
+                                    if (shape) {
+                                        copy.path.push_back(toIndex(coord));
+                                        copy.values.push_back(shape);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                q.push(copy);
+            };
+
+            if ((node.path.size() % 100) == 0) {
+                log << node.path.size() << "/" << total << endl;
+            }
+
+            while (process) {
+                next_coord = current_coord + deltas[dir];
+                auto next = get_value(node, next_coord);
+                current_coord = next_coord;
+
+                if (next_coord == Coord{0, 0}) {
+                    if (node.path.size() == total + 1) {
+                        best = node;
+                        log << "found !" << endl;
+                        break;
+                    }
+                    process = false;
+                    break;
+                }
+                switch (dir) {
+                    case S: {
+                        switch (next) {
+                            case '|': {
+                                dir = S;
+                            } break;
+                            case 'J': {
+                                dir = W;
+                            } break;
+                            case 'L': {
+                                dir = E;
+                            } break;
+                            case '.': {
+                                {
+                                    process = false;
+                                    auto next2 = get_value(node, next_coord + deltas[S]);
+
+                                    if (next2 == '|' || next2 == 'J' || next2 == 'L') {
+                                        push_copy('|', S);
+                                    } else {
+                                        auto next3 = get_value(node, next_coord + deltas[W]);
+                                        if (next3 == '-' || next3 == 'F' || next3 == 'L') {
+                                            push_copy('J', W);
+                                        } else {
+                                            auto next4 = get_value(node, next_coord + deltas[E]);
+                                            if (next4 == '-' || next4 == 'J' || next4 == '7') {
+                                                push_copy('L', E);
+                                            } else {
+
+                                                if (next2 == '.')
+                                                    push_copy('|', S);
+                                                if (next3 == '.')
+                                                    push_copy('J', W);
+                                                if (next4 == '.')
+                                                    push_copy('L', E);
+                                            }
+                                        }
+                                    }
+                                }
+                            } break;
+                            default:
+                                process = false;
+                                break;
+                        }
+                    } break;
+                    case N: {
+                        switch (next) {
+                            case '|': {
+                                dir = N;
+                            } break;
+                            case 'F': {
+                                dir = E;
+                            } break;
+                            case '7': {
+                                dir = W;
+                            } break;
+                            case '.': {
+                                {
+                                    process = false;
+                                    auto next2 = get_value(node, next_coord + deltas[N]);
+
+                                    if (next2 == '|' || next2 == '7' || next2 == 'F') {
+                                        push_copy('|', N);
+                                    } else {
+                                        auto next3 = get_value(node, next_coord + deltas[W]);
+                                        if (next3 == '-' || next3 == 'F' || next3 == 'L') {
+                                            push_copy('7', W);
+                                        } else {
+                                            auto next4 = get_value(node, next_coord + deltas[E]);
+                                            if (next4 == '-' || next4 == 'J' || next4 == '7') {
+                                                push_copy('F', E);
+                                            } else {
+                                                if (next2 == '.')
+                                                    push_copy('|', N);
+                                                if (next3 == '.')
+                                                    push_copy('7', W);
+                                                if (next4 == '.')
+                                                    push_copy('F', E);
+                                            }
+                                        }
+                                    }
+                                }
+                            } break;
+                            default:
+                                process = false;
+                                break;
+                        }
+                    } break;
+                    case W: {
+                        switch (next) {
+                            case '-': {
+                                dir = W;
+                            } break;
+                            case 'F': {
+                                dir = S;
+                            } break;
+                            case 'L': {
+                                dir = N;
+                            } break;
+                            case '.': {
+                                {
+                                    process = false;
+                                    auto next2 = get_value(node, next_coord + deltas[W]);
+
+                                    if (next2 == '-' || next2 == 'F' || next2 == 'L') {
+                                        push_copy('-', W);
+                                    } else {
+                                        auto next3 = get_value(node, next_coord + deltas[N]);
+                                        if (next3 == '|' || next3 == 'F' || next3 == '7') {
+                                            push_copy('L', N);
+                                        } else {
+                                            auto next4 = get_value(node, next_coord + deltas[S]);
+                                            if (next4 == '|' || next4 == 'L' || next4 == 'J') {
+                                                push_copy('F', S);
+                                            } else {
+                                                if (next2 == '.')
+                                                    push_copy('-', W);
+                                                if (next3 == '.')
+                                                    push_copy('L', N);
+                                                if (next4 == '.')
+                                                    push_copy('F', S);
+                                            }
+                                        }
+                                    }
+                                }
+                            } break;
+                            default:
+                                process = false;
+                                break;
+                        }
+                    } break;
+                    case E: {
+                        switch (next) {
+                            case '-': {
+                                dir = E;
+                            } break;
+                            case 'J': {
+                                dir = N;
+                            } break;
+                            case '7': {
+                                dir = S;
+                            } break;
+                            case '.': {
+                                {
+                                    process = false;
+                                    auto next2 = get_value(node, next_coord + deltas[E]);
+
+                                    if (next2 == '-' || next2 == 'J' || next2 == '7') {
+                                        push_copy('-', E);
+                                    } else {
+                                        auto next3 = get_value(node, next_coord + deltas[N]);
+                                        if (next3 == '|' || next3 == 'F' || next3 == '7') {
+                                            push_copy('J', N);
+                                        } else {
+                                            auto next4 = get_value(node, next_coord + deltas[S]);
+                                            if (next4 == '|' || next4 == 'L' || next4 == 'J') {
+                                                push_copy('7', S);
+                                            } else {
+                                                if (next2 == '.')
+                                                    push_copy('-', E);
+                                                if (next3 == '.')
+                                                    push_copy('J', N);
+                                                if (next4 == '.')
+                                                    push_copy('7', S);
+                                            }
+                                        }
+                                    }
+                                }
+                            } break;
+                            default:
+                                process = false;
+                                break;
+                        }
+                    } break;
+                }
+            }
+        }
+
+        // log << best.path << endl;
+        for (int i = 0; i < best.path.size(); ++i) {
+            auto v = best.values[i];
+            auto c = best.path[i];
+            solution[toCoord(c)] = v;
+        }
+
+        // print();
+
+        result = score(solution);
 
         log << "Part2: " << result << endl;
     }
