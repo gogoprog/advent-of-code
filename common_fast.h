@@ -809,6 +809,21 @@ struct Grid {
         }
     }
 
+    int count(char c) const {
+        int result{0};
+        for (int y = 0; y < height; ++y) {
+            for (int x = 0; x < width; ++x) {
+                char _c = lines[y][x];
+
+                if (c == _c) {
+                    result++;
+                }
+            }
+        }
+
+        return result;
+    }
+
     Vector<Coord> genCoords() const {
         Vector<Coord> result;
 
