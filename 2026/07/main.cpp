@@ -24,24 +24,7 @@ struct Context {
     Map<StringView, bool> resolved;
     Set<StringView> resolvedSet;
 
-    Map<Coord, Set<StringView>> grid;
-
-    Map<StringView, Map<StringView, Coord>> relations;
-
     Map<StringView, StringView> aliases;
-
-    void addRelation(StringView a, StringView b, Coord c) {
-        relations[a][b] = c;
-        relations[b][a] = c * -1;
-        // log << "relation " << a << " & " << b << endl;
-    }
-
-    bool hasRelation(StringView a, StringView b) {
-        if (relations.find(a) != relations.end()) {
-            return relations[a].find(b) != relations[a].end();
-        }
-        return false;
-    }
 
     StringView unalias(auto name) {
         auto r = aliases[name];
@@ -51,7 +34,6 @@ struct Context {
     }
 
     struct Rule {
-
         enum class Type { Relative, Between, Next };
 
         Type type;
@@ -78,7 +60,96 @@ struct Context {
         }
     };
 
+    struct Equation {
+        Map<StringView, float> coeffs;
+        Coord result;
+
+        Set<StringView> terms;
+
+        bool operator!=(const Equation &other) const {
+            return coeffs != other.coeffs || result != other.result || terms != other.terms;
+        }
+
+        bool operator<(const Equation &other) const {
+            return coeffs < other.coeffs;
+        }
+
+        void set(StringView name, float coeff) {
+            assert(name != "");
+            terms.insert(name);
+            coeffs.erase(name);
+            coeffs.insert({name, coeff});
+        }
+
+        float getCoeff(StringView name) const {
+            if (terms.contains(name)) {
+                return (*coeffs.find(name)).second;
+            }
+            return 0;
+        }
+
+        void print() const {
+            for (auto kv : coeffs) {
+                log << " + " << kv.second << " " << kv.first;
+            }
+            log << " = " << result << endl;
+        }
+
+        bool solvable() const {
+            int diffzero = 0;
+            for (auto kv : coeffs) {
+                if (kv.second != 0)
+                    diffzero++;
+            }
+
+            return diffzero == 1;
+        }
+
+        void clean() {
+            auto copy = coeffs;
+            for (auto kv : copy) {
+                if (kv.second == 0) {
+                    terms.erase(kv.first);
+                    coeffs.erase(kv.first);
+                }
+            }
+        }
+
+        Equation add(const Equation &other, const float fa, const float fb) const {
+            Equation result = *this;
+
+            for (auto kv : other.coeffs) {
+                result.set(kv.first, getCoeff(kv.first) * fa + kv.second * fb);
+            }
+
+            result.result = this->result * fa + other.result * fb;
+
+            result.clean();
+
+            return result;
+        }
+    };
+
+    void solve(const Equation &eq) {
+        if (eq.solvable()) {
+            for (auto kv : eq.coeffs) {
+                if (kv.second != 0) {
+                    if (!resolved[kv.first]) {
+                        eq.print();
+                        mark(kv.first, eq.result / kv.second);
+                        log << "solved " << kv.first << eq.result / kv.second << endl;
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     using Rules = Vector<Rule *>;
+    using Equations = Vector<Equation *>;
+
+    Rules rules;
+    Equations equations;
 
     Coord resolve(StringView name, const Set<StringView> done, const int depth = 0) {
 
@@ -136,6 +207,7 @@ struct Context {
                 }
 
                 if (result != Coord{-1, -1}) {
+                    log << name << result << endl;
                     mark(name, result);
                     return result;
                 }
@@ -145,39 +217,10 @@ struct Context {
         return {-1, -1};
     }
 
-    Vector<Rule *> rules;
-
     void mark(StringView name, Coord value) {
-        if (grid[value].size() > 0) {
-            log << "WHAT ? " << grid[value] << " vs " << name << value << endl;
-
-            for (auto other : grid[value]) {
-                {
-                    Rule &rule = *new Rule();
-                    rules.push_back(&rule);
-                    rule.type = Rule::Type::Relative;
-                    rule.loc = name;
-                    rule.a = other;
-                    rule.value = {0, 0};
-                }
-                {
-                    Rule &rule = *new Rule();
-                    rules.push_back(&rule);
-                    rule.type = Rule::Type::Relative;
-                    rule.loc = other;
-                    rule.a = name;
-                    rule.value = {0, 0};
-                }
-            }
-        }
-        grid[value].insert(name);
         coords[name] = value;
         resolved[name] = true;
         resolvedSet.insert(name);
-
-        if (value == Coord{0, 0}) {
-            // log << "WOOOOT" << endl;
-        }
     }
 
     void addRelative(auto name, auto other, auto value) {
@@ -189,8 +232,6 @@ struct Context {
         rule.loc = name;
         rule.a = other;
         rule.value = value;
-
-        addRelation(name, other, rule.value);
 
         Rule &rule2 = *new Rule();
         rule2.type = Rule::Type::Relative;
@@ -209,9 +250,14 @@ struct Context {
             auto name = parts | rv::get0;
             auto part2 = parts | rv::get2;
 
+            auto &equation = *new Equation();
+
             if (part2 == "at") {
+                auto coord = parts | rv::get3 | rv::to_coord;
                 mark(name, parts | rv::get3 | rv::to_coord);
 
+                equation.set(name, 1);
+                equation.result = coord;
             } else if (part2 == "between") {
                 Rule &rule = *new Rule();
                 rules.push_back(&rule);
@@ -244,11 +290,30 @@ struct Context {
                 nexts[{a, name}].insert(b);
                 nexts[{b, a}].insert(name);
 
+                // (a + b)/2 = c
+                // a + b = 2c
+                // a + b - 2c = 0
+
+                equation.set(name, -2);
+                equation.set(a, 1);
+                equation.set(b, 1);
+
+                equation.result = {0, 0};
+
             } else {
                 auto other = (parts | rv::get4);
                 auto value = part2 | rv::to_coord;
-                addRelative(name, other, part2 | rv::to_coord);
+                addRelative(name, other, value);
+
+                // a = b + x
+                // a - b = - x
+
+                equation.set(name, 1);
+                equation.set(other, -1);
+                equation.result = value;
             }
+
+            equations.push_back(&equation);
         }
 
         for (auto kv : betweens) {
@@ -273,150 +338,127 @@ struct Context {
         for (auto rule : rules) {
             delete rule;
         }
+        for (auto equation : equations) {
+            delete equation;
+        }
     }
 
     void part1(auto lines) {
+        resolve("A", {});
         auto r = resolve("SHOVEL", {});
         log << "Part1: " << r << endl;
     }
 
-    Rules compute(auto start, auto end) {
+    // d betwen e and b
+    // (e+b)/2 = d
+    // e + b = 2d
+    // -2d + e + b = 0
 
-        struct Node {
-            StringView current;
-            Set<StringView> path;
-            Rules rules;
-        };
+    void resolve2(StringView from) {
 
-        Queue<Node> q;
-        q.push({{start}, {start}});
+        Set<Equation> allequations;
 
-        Map<StringView, bool> visited;
+        Map<Pair<Equation, Equation>, bool> done;
 
-        while (!q.empty()) {
-            const auto node = q.front();
-            q.pop();
+        for (auto eq : equations) {
+            allequations.insert(*eq);
+        }
 
-            if (node.current == end) {
-                return node.rules;
-            }
+        Set<StringView> required;
+        required.insert(from);
 
-            if (visited[node.current]) {
-                continue;
-            }
+        while (!resolved[from]) {
 
-            visited[node.current] = true;
+            auto copy = allequations;
+            log << copy.size() << endl;
 
-            for (auto rule : rules) {
+            for (const auto &eq : copy) {
 
-                auto l = rule->loc;
-                auto a = rule->a;
-                auto b = rule->b;
+                bool skip = true;
 
-                auto check_add = [&](auto a) {
-                    if (a != node.current) {
-                        if (a != "") {
-                            if (node.path.find(a) == node.path.end()) {
-                                auto copy = node;
-                                copy.current = a;
-                                copy.path.insert(a);
-                                copy.rules.push_back(rule);
-                                q.push(copy);
+                for (auto req : required) {
+                    if (eq.terms.contains(req)) {
+                        skip = false;
+                    }
+                }
+
+                if (skip)
+                    continue;
+
+                for (auto term : eq.terms) {
+                    required.insert(term);
+                }
+
+                if (eq.solvable()) {
+                    solve(eq);
+                }
+                if (eq.terms.size() <= 1) {
+                    continue;
+                }
+                for (const auto &eq2 : copy) {
+                    if (eq2.terms.size() > 0) {
+                        if (eq != eq2 && !done[{eq, eq2}]) {
+                            auto &terms1 = eq.terms;
+                            auto &terms2 = eq2.terms;
+
+                            Set<StringView> allterms;
+
+                            for (auto t1 : terms1) {
+                                allterms.insert(t1);
+                            }
+
+                            for (auto t2 : terms2) {
+                                allterms.insert(t2);
+                            }
+
+                            if (allterms.size() > 3) {
+                                continue;
+                            }
+
+                            done[{eq, eq2}] = true;
+
+                            // if (std::includes(terms1.begin(), terms1.end(), terms2.begin(), terms2.end())) {
+                            for (const auto &t2 : terms2) {
+                                if (terms1.contains(t2)) {
+                                    auto n = t2;
+                                    auto a = eq2.getCoeff(n);
+                                    auto b = eq.getCoeff(n);
+
+                                    assert(a);
+                                    assert(b);
+
+                                    auto new_eq = eq.add(eq2, 1, -b / a);
+                                    if (!allequations.contains(new_eq)) {
+                                        // eq.print();
+                                        // log << " includes ";
+                                        // eq2.print();
+                                        // log << " \tnew: ";
+                                        // new_eq.print();
+                                        allequations.insert(new_eq);
+                                        // log << allequations.size() << endl;
+                                    }
+                                }
                             }
                         }
                     }
-                };
-
-                if (l == node.current) {
-                    check_add(a);
-                    check_add(b);
                 }
             }
         }
 
-        return {};
+        for (auto eq : allequations) {
+            eq.print();
+        }
     }
 
     void part2(auto lines) {
 
-        auto copyrules = rules;
+        resolved.clear();
+        resolvedSet.clear();
+        coords.clear();
 
-        log << resolvedSet.size() << endl;
+        resolve2("X");
+        Coord r = coords["X"];
 
-        // auto rr = compute("KSHV", "STGTN");
-        // log << rr.size() << endl;
-
-        // for (auto rule : rules) {
-        //     resolve(rule->loc, {});
-        //     resolve(rule->a, {});
-        //     resolve(rule->b, {});
-        // }
-
-        for (int i = 0; i < 2; ++i) {
-            auto r = resolve("X", {});
-            log << resolvedSet.size() << r << endl;
-        }
-
-        // return;
-
-        for (auto start : resolvedSet) {
-            // log << "======================= testing " << start << endl;
-
-            auto rules = compute(start, "X");
-            if (rules.size() > 0) {
-                // log << "OK! " << coords[start] << endl;
-
-                int invalid = 0;
-
-                for (auto rule : rules) {
-                    // rule->print();
-
-                    auto test = [&](auto a) {
-                        if (a != "") {
-                            auto r = resolve(a, {});
-                            if (r == Coord{-1, -1}) {
-                                invalid++;
-                                // log << "because of " << a << endl;
-                            }
-                        }
-                    };
-
-                    test(rule->a);
-                    test(rule->b);
-
-                    // log << (valid ? "valid" : "invalid") << endl;
-
-                    // if (!valid) {
-                    // break;
-                    // }
-                    if (invalid)
-                        break;
-                }
-
-                if (invalid != 0) {
-                    // log << start << " invalid because of " << invalid << endl;
-                }
-                if (!invalid) {
-                    log << start << " VALID " << endl;
-                }
-            }
-        }
-
-        for (int i = 0; i < 2; ++i) {
-            auto r = resolve("X", {});
-            log << resolvedSet.size() << r << endl;
-        }
-
-        // q.push_back({{X}}
-
-        // for (auto rule : rules) {
-
-        //     auto r = resolve(rule->loc, {});
-        //     if (r != Coord{-1, -1}) {
-
-        //     }
-        // }
-        Coord r;
         log << "Part2: " << r << endl;
     }
 };

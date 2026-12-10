@@ -134,6 +134,14 @@ template <typename INT> Point<INT> operator/(const Point<INT> &a, const int b) {
     return {a.x / b, a.y / b};
 }
 
+template <typename INT> Point<INT> operator*(const Point<INT> &a, const float b) {
+    return {INT(a.x * b), INT(a.y * b)};
+}
+
+template <typename INT> Point<INT> operator/(const Point<INT> &a, const float b) {
+    return {INT(a.x / b), INT(a.y / b)};
+}
+
 using Line = Pair<Point<int>, Point<int>>;
 
 template <typename INT = int> struct Point3 {
