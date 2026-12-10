@@ -91,35 +91,63 @@ struct Context {
         int best = 100000000;
 
         Vector<Coord> positions;
+        static Vector<Coord> targets;
+
+        targets.clear();
+
         grid.for_each([&](auto coord, auto v) {
             if (v == '@') {
                 positions.push_back(coord);
             }
+            if (v == 'S') {
+                targets.push_back(coord);
+            }
         });
+
+        static int robots;
+        robots = positions.size();
 
         struct Node {
             Vector<Coord> positions;
             int steps{0};
+
+            int distanceToTarget() const {
+                int result = 0;
+
+                for (int i = 0; i < robots; ++i) {
+                    auto delta = targets[i] - positions[i];
+                    result += delta.manhattan();
+                }
+
+                return result;
+            }
+
+            bool operator<(const Node &other) const {
+                // if (steps == other.steps) {
+                return distanceToTarget() > other.distanceToTarget();
+                // }
+                // return steps > other.steps;
+            }
         };
 
-        Queue<Node> q;
+        PriorityQueue<Node> q;
         q.push({{positions}, 0});
 
         Map<Vector<Coord>, int> visited;
 
         while (!q.empty()) {
-            const auto node = q.front();
+            const auto node = q.top();
             q.pop();
 
             auto current = node.positions;
 
             auto &v = visited[current];
 
-            if (v && v < node.steps) {
+            if (v && v <= node.steps) {
                 continue;
             }
 
-            if(node.steps > best) {
+            if (node.steps >= best) {
                 continue;
             }
 
@@ -128,8 +156,8 @@ struct Context {
             auto check =
                 std::all_of(current.begin(), current.end(), [&](auto coord) { return grid.get(coord) == 'S'; });
             if (check) {
-                log << "found " << node.steps << endl;
                 if (node.steps < best) {
+                    log << "found " << node.steps << endl;
                     best = node.steps;
                 }
                 continue;
