@@ -21,7 +21,8 @@ struct Context {
     using Coords = Map<StringView, Coord>;
 
     Coords coords;
-    Map<StringView, bool> resolved;
+    using Resolved = Map<StringView, bool>;
+    Resolved resolved;
     Set<StringView> resolvedSet;
 
     Map<StringView, StringView> aliases;
@@ -105,6 +106,16 @@ struct Context {
             return diffzero == 1;
         }
 
+        bool solvable2(Resolved &resolved) const {
+            int r = 0;
+            for (auto t : terms) {
+                if (resolved[t])
+                    r++;
+            }
+
+            return terms.size() - r == 1;
+        }
+
         void clean() {
             auto copy = coeffs;
             for (auto kv : copy) {
@@ -112,6 +123,17 @@ struct Context {
                     terms.erase(kv.first);
                     coeffs.erase(kv.first);
                 }
+            }
+
+            float c = (*coeffs.begin()).second;
+
+            for (auto &kv : coeffs) {
+                if (std::abs(kv.second) != std::abs(c))
+                    return;
+            }
+
+            for (auto &kv : coeffs) {
+                kv.second /= c;
             }
         }
 
@@ -130,7 +152,7 @@ struct Context {
         }
     };
 
-    void solve(const Equation &eq) {
+    bool solve(const Equation &eq) {
         if (eq.solvable()) {
             for (auto kv : eq.coeffs) {
                 if (kv.second != 0) {
@@ -139,10 +161,30 @@ struct Context {
                         mark(kv.first, eq.result / kv.second);
                         log << "solved " << kv.first << eq.result / kv.second << endl;
                     }
-                    return;
+                    return true;
                 }
             }
+        } else if (eq.solvable2(resolved)) {
+            Coord r = eq.result;
+            StringView todo;
+            for (auto t : eq.terms) {
+                if (!resolved[t]) {
+                    todo = t;
+                } else {
+                    r = r - coords[t] * eq.getCoeff(t);
+                }
+            }
+
+            assert(todo != "");
+
+            r = r / eq.getCoeff(todo);
+
+            mark(todo, r);
+            log << "solved " << todo << r << endl;
+            return true;
         }
+
+        return false;
     }
 
     using Rules = Vector<Rule *>;
@@ -374,68 +416,62 @@ struct Context {
 
             for (const auto &eq : copy) {
 
-                bool skip = true;
+                // bool skip = true;
 
-                for (auto req : required) {
-                    if (eq.terms.contains(req)) {
-                        skip = false;
-                    }
-                }
+                // for (auto req : required) {
+                //     if (eq.terms.contains(req)) {
+                //         skip = false;
+                //     }
+                // }
 
-                if (skip)
-                    continue;
+                // if (skip)
+                //     continue;
 
-                for (auto term : eq.terms) {
-                    required.insert(term);
-                }
+                // for (auto term : eq.terms) {
+                //     required.insert(term);
+                // }
 
-                if (eq.solvable()) {
-                    solve(eq);
-                }
-                if (eq.terms.size() <= 1) {
+                if (solve(eq)) {
+                    allequations.erase(eq);
                     continue;
                 }
+
+                // if (eq.terms.size() <= 1) {
+                //     continue;
+                // }
+
                 for (const auto &eq2 : copy) {
                     if (eq2.terms.size() > 0) {
                         if (eq != eq2 && !done[{eq, eq2}]) {
                             auto &terms1 = eq.terms;
                             auto &terms2 = eq2.terms;
 
-                            Set<StringView> allterms;
-
-                            for (auto t1 : terms1) {
-                                allterms.insert(t1);
-                            }
-
-                            for (auto t2 : terms2) {
-                                allterms.insert(t2);
-                            }
-
-                            if (allterms.size() > 3) {
-                                continue;
-                            }
-
                             done[{eq, eq2}] = true;
 
-                            // if (std::includes(terms1.begin(), terms1.end(), terms2.begin(), terms2.end())) {
-                            for (const auto &t2 : terms2) {
-                                if (terms1.contains(t2)) {
-                                    auto n = t2;
-                                    auto a = eq2.getCoeff(n);
-                                    auto b = eq.getCoeff(n);
+                            if (terms1.size() >= terms2.size()) {
 
-                                    assert(a);
-                                    assert(b);
+                                // if (std::includes(terms1.begin(), terms1.end(), terms2.begin(), terms2.end())) {
+                                for (const auto &t2 : terms2) {
+                                    if (terms1.contains(t2)) {
+                                        auto n = t2;
+                                        auto a = eq2.getCoeff(n);
+                                        auto b = eq.getCoeff(n);
 
-                                    auto new_eq = eq.add(eq2, 1, -b / a);
-                                    if (!allequations.contains(new_eq)) {
-                                        // eq.print();
-                                        // log << " includes ";
-                                        // eq2.print();
-                                        // log << " \tnew: ";
-                                        // new_eq.print();
-                                        allequations.insert(new_eq);
-                                        // log << allequations.size() << endl;
+                                        assert(a);
+                                        assert(b);
+
+                                        auto new_eq = eq.add(eq2, 1, -b / a);
+
+                                        if (new_eq.terms.size() <= 3)
+                                            if (!allequations.contains(new_eq)) {
+                                                // eq.print();
+                                                // log << " includes ";
+                                                // eq2.print();
+                                                // log << " \tnew: ";
+                                                // new_eq.print();
+                                                allequations.insert(new_eq);
+                                                // log << allequations.size() << endl;
+                                            }
                                     }
                                 }
                             }
