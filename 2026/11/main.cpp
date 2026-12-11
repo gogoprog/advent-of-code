@@ -2,11 +2,6 @@
 
 struct Context {
 
-    // struct Instruction {
-    // enum Type{}
-    // int type;
-    // };
-
     Vector<Function<Int64(Int64)>> funcs;
 
     void parse(auto lines) {
@@ -103,6 +98,13 @@ struct Context {
 
     void part2(auto lines) {
         auto result{0_int64};
+
+        for (Int64 i = -200000000; i < 200000000; ++i) {
+
+            if(run(i) == 2026) {
+                result++;
+            }
+        }
 
         log << "Part2: " << result << endl;
     }
