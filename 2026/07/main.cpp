@@ -2,69 +2,113 @@
 
 struct Context {
 
-    using Coords = Map<StringView, Coord>;
+    enum class SolveResult { UniqueSolution, MultipleSolutions, NoSolution };
 
-    Coords coords;
-    using Resolved = Map<StringView, bool>;
-    Resolved resolved;
-    Set<StringView> resolvedSet;
+    Vector<StringView> terms;
+    Map<StringView, int> termsIndex;
+    int unknowns;
+    int rows;
 
-    Map<StringView, StringView> aliases;
+    int getTermIndex(StringView name) {
+        if (!termsIndex.contains(name)) {
+            terms.push_back(name);
+            int id = terms.size() - 1;
+            termsIndex[name] = id;
 
-    StringView unalias(auto name) {
-        auto r = aliases[name];
-        if (r != "")
-            return r;
-        return name;
+            return id;
+        }
+
+        return termsIndex[name];
     }
 
     struct Equation {
-        Map<StringView, float> coeffs;
-        Coord result;
+        Array<float, 1024> coeffs;
+        Point<float> constant;
 
-        void set(StringView name, float coeff) {
-            assert(name != "");
-            coeffs[name] = coeff;
+        Equation() {
+            std::fill(coeffs.begin(), coeffs.end(), 0);
         }
 
-        float getCoeff(StringView name) {
-            return coeffs[name];
-        }
-
-        void print() const {
-            for (auto kv : coeffs) {
-                log << " + " << kv.second << " " << kv.first;
-            }
-            log << " = " << result << endl;
-        }
-
-        bool solvable() const {
-            int diffzero = 0;
-            for (auto kv : coeffs) {
-                if (kv.second != 0)
-                    diffzero++;
-            }
-
-            return diffzero == 1;
-        }
-
-        void clean() {
-            float c = (*coeffs.begin()).second;
-
-            for (auto &kv : coeffs) {
-                if (std::abs(kv.second) != std::abs(c))
-                    return;
-            }
-
-            for (auto &kv : coeffs) {
-                kv.second /= c;
-            }
+        void set(int col, float coeff) {
+            coeffs[col] = coeff;
         }
     };
 
     using Equations = Vector<Equation *>;
 
     Equations equations;
+
+    using Coordf = Point<float>;
+
+    SolveResult solve(std::vector<Coordf> &solution, float eps = 1e-6f) {
+        solution.assign(unknowns, Coordf{});
+        std::vector<int> pivotRow(unknowns, -1);
+
+        int r = 0;
+
+        // Forward elimination
+        for (int c = 0; c < unknowns && r < rows; ++c) {
+            int best = r;
+
+            for (int i = r + 1; i < rows; ++i) {
+                if (std::abs(equations[i]->coeffs[c]) > std::abs(equations[best]->coeffs[c]))
+                    best = i;
+            }
+
+            if (std::abs(equations[best]->coeffs[c]) <= eps)
+                continue;
+
+            std::swap(equations[r], equations[best]);
+
+            Equation *p = equations[r];
+            float divisor = p->coeffs[c];
+
+            for (int j = c; j < unknowns; ++j)
+                p->coeffs[j] /= divisor;
+            p->constant = p->constant / divisor;
+
+            for (int i = r + 1; i < rows; ++i) {
+                Equation *e = equations[i];
+                float factor = e->coeffs[c];
+
+                for (int j = c; j < unknowns; ++j)
+                    e->coeffs[j] -= factor * p->coeffs[j];
+                e->constant = e->constant - p->constant * factor;
+            }
+
+            pivotRow[c] = r++;
+        }
+
+        for (int i = 0; i < rows; ++i) {
+            bool zero = true;
+
+            for (int c = 0; c < unknowns; ++c) {
+                if (std::abs(equations[i]->coeffs[c]) > eps) {
+                    zero = false;
+                    break;
+                }
+            }
+        }
+
+        // Back-substitution. Free variables stay Coord{}.
+        for (int c = unknowns - 1; c >= 0; --c) {
+            if (pivotRow[c] == -1)
+                continue;
+
+            Equation *e = equations[pivotRow[c]];
+            solution[c] = e->constant;
+
+            for (int j = c + 1; j < unknowns; ++j)
+                solution[c] = solution[c] - e->coeffs[j] * solution[j];
+        }
+
+        for (int c = 0; c < unknowns; ++c) {
+            if (pivotRow[c] == -1)
+                return SolveResult::MultipleSolutions;
+        }
+
+        return SolveResult::UniqueSolution;
+    }
 
     void parse(auto lines) {
         for (auto line : lines) {
@@ -75,9 +119,9 @@ struct Context {
             auto &equation = *new Equation();
 
             if (part2 == "at") {
-                auto coord = parts | rv::get3 | rv::to_coord;
-                equation.set(name, 1);
-                equation.result = coord;
+                auto value = parts | rv::get3 | rv::to_coord;
+                equation.set(getTermIndex(name), 1);
+                equation.constant = Coordf{float(value.x), float(value.y)};
             } else if (part2 == "between") {
                 auto a = (parts | rv::get3);
                 auto b = (parts | rv::get5);
@@ -86,11 +130,11 @@ struct Context {
                 // a + b = 2c
                 // a + b - 2c = 0
 
-                equation.set(name, -2);
-                equation.set(a, 1);
-                equation.set(b, 1);
+                equation.set(getTermIndex(name), -2);
+                equation.set(getTermIndex(a), 1);
+                equation.set(getTermIndex(b), 1);
 
-                equation.result = {0, 0};
+                equation.constant = {0, 0};
 
             } else {
                 auto other = (parts | rv::get4);
@@ -99,13 +143,16 @@ struct Context {
                 // a = b + x
                 // a - b = - x
 
-                equation.set(name, 1);
-                equation.set(other, -1);
-                equation.result = value;
+                equation.set(getTermIndex(name), 1);
+                equation.set(getTermIndex(other), -1);
+                equation.constant = Coordf{float(value.x), float(value.y)};
             }
 
             equations.push_back(&equation);
         }
+
+        unknowns = terms.size();
+        rows = equations.size();
     }
 
     void finalize() {
@@ -114,17 +161,26 @@ struct Context {
         }
     }
 
+    Coord resolve(StringView target) {
+
+        Vector<Coordf> solutions;
+        solve(solutions);
+
+        auto s = solutions[getTermIndex(target)];
+
+        return Coord{int(s.x), int(s.y)};
+    }
+
     void part1(auto lines) {
         auto r = resolve("SHOVEL");
         log << "Part1: " << r << endl;
     }
 
-    Coord resolve(StringView target) {
-
-        return {};
-    }
-
     void part2(auto lines) {
+        if (!termsIndex.contains("X")) {
+            return;
+        }
+
         auto r = resolve("X");
         log << "Part2: " << r << endl;
     }

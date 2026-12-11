@@ -138,6 +138,10 @@ template <typename INT> Point<INT> operator*(const Point<INT> &a, const float b)
     return {INT(a.x * b), INT(a.y * b)};
 }
 
+template <typename INT> Point<INT> operator*(const float b, const Point<INT> &a) {
+    return {INT(a.x * b), INT(a.y * b)};
+}
+
 template <typename INT> Point<INT> operator/(const Point<INT> &a, const float b) {
     return {INT(a.x / b), INT(a.y / b)};
 }
