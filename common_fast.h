@@ -16,6 +16,7 @@
 #include <memory>
 #include <numeric>
 #include <queue>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -23,7 +24,6 @@
 #include <unordered_set>
 #include <vector>
 
-#include <ranges>
 namespace rs = std::ranges;
 namespace rv = std::ranges::views;
 
@@ -134,6 +134,10 @@ template <typename INT> Point<INT> operator/(const Point<INT> &a, const int b) {
     return {a.x / b, a.y / b};
 }
 
+template <typename INT> Point<INT> operator/(const Point<INT> &a, const Int64 b) {
+    return {a.x / b, a.y / b};
+}
+
 template <typename INT> Point<INT> operator*(const Point<INT> &a, const float b) {
     return {INT(a.x * b), INT(a.y * b)};
 }
@@ -144,6 +148,10 @@ template <typename INT> Point<INT> operator*(const float b, const Point<INT> &a)
 
 template <typename INT> Point<INT> operator/(const Point<INT> &a, const float b) {
     return {INT(a.x / b), INT(a.y / b)};
+}
+
+template <typename INT> Point<INT> operator%(const Point<INT> &a, const int b) {
+    return {INT(a.x % b), INT(a.y % b)};
 }
 
 using Line = Pair<Point<int>, Point<int>>;
@@ -297,6 +305,7 @@ struct Point4 {
 };
 
 using Coord = Point<int>;
+using Coord64 = Point<Int64>;
 using Coord2 = Point<int>;
 using Coord3 = Point3<int>;
 using Coord4 = Point4;
@@ -850,3 +859,27 @@ struct Grid {
         return result;
     }
 };
+
+int ipow(int base, int exp) {
+    int result = 1;
+    while (exp) {
+        if (exp & 1)
+            result *= base;
+        exp >>= 1;
+        if (exp)
+            base *= base;
+    }
+    return result;
+}
+
+Int64 ipow(Int64 base, int exp) {
+    Int64 result = 1;
+    while (exp) {
+        if (exp & 1)
+            result *= base;
+        exp >>= 1;
+        if (exp)
+            base *= base;
+    }
+    return result;
+}
