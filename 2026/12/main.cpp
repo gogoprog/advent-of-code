@@ -14,59 +14,17 @@ struct Context {
         Grid mundane;
         int size;
 
-        Coord getEntry(int d) const {
-            switch (d) {
-                case N:
-                    return {size / 2, 0};
-                case S:
-                    return {size / 2, size - 1};
-                case W:
-                    return {0, size / 2};
-                case E:
-                    return {size - 1, size / 2};
-            }
-
-            assert(false);
-            return {0, 0};
-        }
-
-        Array<Connections, 9> connectionsCost;
-        Array<Map<int, Coord>, 9> entrances;
-        Array<Map<int, int>, 9> connections;
+        Array<Connections, 10> connectionsCost;
+        Array<Map<int, Set<int>>, 10> connections;
     };
 
+    Map<char, Room> rooms;
     int roomSize;
 
-    Vector<int> getSides() {
-        return {N, E, S, W};
-    }
+    static constexpr Array<int, 4> sides = {N, E, S, W};
+    static constexpr Array<Pair<int, int>, 6> sideToSide = {Pair{N, S}, {N, W}, {N, E}, {W, E}, {S, E}, {S, W}};
 
     Vector<Coord> getCoords(int side) {
-        Vector<Coord> result;
-        auto size = roomSize * roomSize;
-        switch (side) {
-            case N:
-                for (int i = 0; i < size; ++i)
-                    result.push_back({i, 0});
-                break;
-            case S:
-                for (int i = 0; i < size; ++i)
-                    result.push_back({i, size - 1});
-                break;
-            case W:
-                for (int i = 0; i < size; ++i)
-                    result.push_back({0, i});
-                break;
-            case E:
-                for (int i = 0; i < size; ++i)
-                    result.push_back({size - 1, i});
-                break;
-        }
-
-        return result;
-    }
-
-    Vector<Coord> getCoords2(int side) {
         Vector<Coord> result;
         auto size = roomSize;
         switch (side) {
@@ -90,45 +48,6 @@ struct Context {
 
         return result;
     }
-
-    int getSide(Coord c) const {
-
-        if (c.x != 0) {
-            if (c.y == 0) {
-                return N;
-            } else if (c.y == roomSize - 1) {
-                return S;
-            }
-        }
-
-        if (c.y != 0) {
-            if (c.x == 0) {
-                return W;
-            } else if (c.x == roomSize - 1) {
-                return E;
-            }
-        }
-
-        return -1;
-    }
-
-    bool isSide(const Coord &coord, int side) const {
-        switch (side) {
-            case N:
-                return coord.y == 0;
-            case S:
-                return coord.y == roomSize - 1;
-            case W:
-                return coord.x == 0;
-            case E:
-                return coord.x == roomSize - 1;
-        }
-
-        assert(false);
-        return false;
-    }
-
-    Map<char, Room> rooms;
 
     void parse(auto content) {
 
@@ -154,58 +73,6 @@ struct Context {
         roomSize = rooms.begin()->second.size;
     }
 
-    static Coord toCoord(const Coord64 coord) {
-        return Coord{int(coord.x), int(coord.y)};
-    }
-
-    char get(const Coord64 coord) {
-        auto *room = &rooms['T'];
-
-        Int64 size = room->size;
-        const int recs = 1;
-
-        auto rest = coord;
-
-        for (int i = 0; i < recs + 1; ++i) {
-            rest = (rest / ipow(size, recs + 1 - i));
-            room = &rooms[room->recursive.get(toCoord(rest))];
-        }
-
-        return room->mundane.get(toCoord({coord.x % size, coord.y % size}));
-    }
-
-    char get(Room &start_room, const Coord coord) {
-        auto room = &start_room;
-        int size = room->size;
-
-        const int recs = 1;
-        int size2 = ipow(size, recs + 1);
-
-        if (coord.x < 0 || coord.y < 0 || coord.x >= size2 || coord.y >= size2)
-            return 0;
-
-        auto rest = coord;
-
-        for (int i = 0; i < recs; ++i) {
-            rest = (rest / size);
-            room = &rooms[room->recursive.get(rest)];
-            break;
-        }
-
-        return room->mundane.get(toCoord({coord.x % size, coord.y % size}));
-    }
-
-    void print() {
-        for (int y = 0; y < 25; ++y) {
-            for (int x = 0; x < 25; ++x) {
-
-                log << get(rooms['T'], Coord{x, y});
-            }
-
-            log << endl;
-        }
-    }
-
     Int64 compute4(auto from, auto target, Room &room) {
         static Coord ntarget = target;
         struct Node {
@@ -228,6 +95,9 @@ struct Context {
             }
         };
 
+        if (room.mundane.get(from) != '.')
+            return 0;
+
         PriorityQueue<Node> q;
 
         Int64 best = 0;
@@ -249,12 +119,8 @@ struct Context {
             if (best && node.steps >= best)
                 continue;
 
-            // log << node.pos << endl;
-
-            if (get(room, node.pos) != '.')
+            if (room.mundane.safeGet(node.pos) != '.')
                 continue;
-
-            // log << node.pos << endl;
 
             v = node.steps;
 
@@ -267,7 +133,7 @@ struct Context {
                     auto delta = deltas[d];
                     auto npos = node.pos + delta;
 
-                    char c = get(room, npos);
+                    char c = room.mundane.safeGet(npos);
 
                     if (c == '.') {
                         auto copy = node;
@@ -295,8 +161,6 @@ struct Context {
 
         Map<Pair<Coord, int>, Int64> visited;
 
-        // log << "compute " << endl;
-
         {
             char c = room.recursive.safeGet(from);
 
@@ -308,10 +172,10 @@ struct Context {
                 return 0;
             }
 
-            auto nside = rooms[c].connections[depth - 1][from_side];
-            auto extracost = rooms[c].connectionsCost[depth - 1][{from_side, nside}];
-
-            q.push({from, extracost, nside});
+            for (auto nside : rooms[c].connections[depth - 1][from_side]) {
+                auto extracost = rooms[c].connectionsCost[depth - 1][{from_side, nside}];
+                q.push({from, extracost, nside});
+            }
         }
 
         while (!q.empty()) {
@@ -328,15 +192,12 @@ struct Context {
 
             char c = room.recursive.safeGet(node.pos);
 
-            // auto exit = rooms[c].entrances[depth - 1][nside];
             if (!c)
                 continue;
 
             if (node.pos == target && node.side == target_side) {
-                // log << "oui" << endl;
                 if (!best || node.steps < best) {
                     best = node.steps;
-                    // log << "found !" << best << endl;
                 }
             } else {
                 auto nside = node.side;
@@ -344,24 +205,17 @@ struct Context {
                 auto npos = node.pos + delta;
 
                 char c2 = room.recursive.safeGet(npos);
+                if (!c2)
+                    continue;
                 auto &conns = rooms[c2].connections[depth - 1];
 
-                auto exit = rooms[c].entrances[depth - 1][nside];
                 nside = (nside + 2) % 4;
 
-                if (conns.find(nside) != conns.end()) {
-                    auto v = conns[nside];
+                for (auto v : conns[nside]) {
                     auto r = rooms[c2].connectionsCost[depth - 1][{nside, v}];
 
-                    auto entrance = rooms[c2].entrances[depth - 1][nside];
-
-                    // log << exit << " vs " << entrance << endl;
-                    assert(exit.x == entrance.x || exit.y == entrance.y);
-
                     if (r) {
-                        // log << r << endl;
                         auto copy = node;
-                        // copy.steps += r;
                         copy.steps += r + 1;
                         copy.pos = npos;
                         copy.side = v;
@@ -377,75 +231,29 @@ struct Context {
     void part1() {
         auto result{0_int64};
 
-        // print2();
-
-        // log << "-" << endl;
-        // print();
-        // return;
-        //
-
-        log << "Rooms = " << rooms.size() << endl;
-
-        for (auto &kv : rooms) {
-            auto &room = kv.second;
-
-            log << "Room " << room.name << endl;
-
-            for (auto side : getSides()) {
-                for (auto side2 : getSides()) {
-
-                    if (side != side2) {
-                        for (auto c : getCoords(side)) {
-                            for (auto c2 : getCoords(side2)) {
-
-                                if (c == c2)
-                                    continue;
-
-                                auto r = compute4(c, c2, room);
-
-                                if (r) {
-                                    room.connectionsCost[0][{side, side2}] = r;
-                                    room.connectionsCost[0][{side, side2}] = r;
-                                    room.connections[0][side] = side2;
-                                    room.connections[0][side2] = side;
-                                    room.entrances[0][side] = c;
-                                    room.entrances[0][side2] = c2;
-
-                                    log << side << "-" << side2 << " -> " << r << endl;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        for (int i = 1; i <= 8; ++i) {
-            log << "==-===============================" << endl;
+        for (int i = 0; i <= 9; ++i) {
             for (auto &kv : rooms) {
                 auto &room = kv.second;
 
-                log << "Room " << room.name << endl;
+                log << "Room " << room.name << "." << i << endl;
 
-                for (auto side : getSides()) {
-                    for (auto side2 : getSides()) {
+                for (auto [side, side2] : sideToSide) {
+                    for (auto c : getCoords(side)) {
+                        for (auto c2 : getCoords(side2)) {
 
-                        if (side != side2) {
-                            for (auto c : getCoords2(side)) {
-                                for (auto c2 : getCoords2(side2)) {
+                            Int64 r;
 
-                                    auto r = compute5(c, side, c2, side2, room, i);
+                            if (i == 0) {
+                                r = compute4(c, c2, room);
+                            } else {
+                                r = compute5(c, side, c2, side2, room, i);
+                            }
 
-                                    if (r) {
-                                        room.connectionsCost[i][{side, side2}] = r;
-                                        room.connectionsCost[i][{side, side2}] = r;
-                                        room.connections[i][side] = side2;
-                                        room.connections[i][side2] = side;
-                                        room.entrances[i][side] = c;
-                                        room.entrances[i][side2] = c2;
-                                        log << c << "-" << c2 << " -> " << r << endl;
-                                    }
-                                }
+                            if (r) {
+                                room.connectionsCost[i][{side, side2}] = r;
+                                room.connectionsCost[i][{side2, side}] = r;
+                                room.connections[i][side].insert(side2);
+                                room.connections[i][side2].insert(side);
                             }
                         }
                     }
@@ -453,19 +261,7 @@ struct Context {
             }
         }
 
-        // for (auto side : getCoords(W)) {
-        //     for (auto side2 : getCoords(E)) {
-        //         auto r = compute4(side, side2, rooms['T'], 1);
-
-        //         if (r) {
-        //             rooms['T'].connections[1][{W, E}] = r;
-        //             rooms['T'].connections[1][{E, W}] = r;
-        //             log << side << side2 << r << endl;
-        //         }
-        //     }
-        // }
-
-        result = rooms['T'].connectionsCost[8][{W, E}];
+        result = rooms['T'].connectionsCost[9][{W, E}];
 
         log << "Part1: " << result << endl;
     }
