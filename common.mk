@@ -13,7 +13,7 @@ release: $(OUT)
 
 retail: $(OUTR)
 
-$(OUTD): main.cpp
+$(OUTD): main.cpp ../../common_fast.h
 	$(CXX) $(CXXFLAGS) main.cpp -o $@ -g -fsanitize=address,undefined -fno-omit-frame-pointer $(LDFLAGS)
 
 $(OUT): main.cpp

@@ -27,10 +27,32 @@
 namespace rs = std::ranges;
 namespace rv = std::ranges::views;
 
-template <class K, class V> using Map = std::map<K, V>;
+template <class K, class V> class Map : public std::map<K, V> {
+    using Base = std::map<K, V>;
+
+  public:
+    using Base::Base;
+    using Base::operator[];
+
+    const V &operator[](const K &a) const {
+        return this->at(a);
+    }
+};
+
+template <class K, class V> class UnorderedMap : public std::unordered_map<K, V> {
+    using Base = std::unordered_map<K, V>;
+
+  public:
+    using Base::Base;
+    using Base::operator[];
+
+    const V &operator[](const K &a) const {
+        return this->at(a);
+    }
+};
+
 template <class A, class B> using Pair = std::pair<A, B>;
 template <class... Types> using Tuple = std::tuple<Types...>;
-template <class K, class V> using UnorderedMap = std::unordered_map<K, V>;
 template <class V> using Vector = std::vector<V>;
 template <class V, int size> using Array = std::array<V, size>;
 template <class V> using Set = std::set<V>;

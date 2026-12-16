@@ -15,7 +15,7 @@ struct Context {
         int size;
 
         Array<Connections, 10> connectionsCost;
-        Array<Map<int, Set<int>>, 10> connections;
+        Array<UnorderedMap<int, Set<int>>, 10> connections;
     };
 
     Map<char, Room> rooms;
@@ -73,8 +73,11 @@ struct Context {
         roomSize = rooms.begin()->second.size;
     }
 
-    Int64 compute4(auto from, auto target, Room &room) {
-        static Coord ntarget = target;
+    Int64 compute4(auto from, auto target, const Room &room) {
+        static Coord ntarget;
+
+        ntarget = target;
+
         struct Node {
             Coord pos;
             Int64 steps;
@@ -148,7 +151,7 @@ struct Context {
         return best;
     }
 
-    Int64 compute5(auto from, auto from_side, auto target, auto target_side, Room &room, const int depth) {
+    Int64 compute5(auto from, auto from_side, auto target, auto target_side, const Room &room, const int depth) {
         struct Node {
             Coord pos;
             Int64 steps;
@@ -168,9 +171,8 @@ struct Context {
                 return 0;
 
             auto &conns = rooms[c].connections[depth - 1];
-            if (conns.find(from_side) == conns.end()) {
+            if (!conns.contains(from_side))
                 return 0;
-            }
 
             for (auto nside : rooms[c].connections[depth - 1][from_side]) {
                 auto extracost = rooms[c].connectionsCost[depth - 1][{from_side, nside}];
@@ -235,7 +237,7 @@ struct Context {
             for (auto &kv : rooms) {
                 auto &room = kv.second;
 
-                log << "Room " << room.name << "." << i << endl;
+                // log << "Room " << room.name << "." << i << endl;
 
                 for (auto [side, side2] : sideToSide) {
                     for (auto c : getCoords(side)) {
