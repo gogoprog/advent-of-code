@@ -78,6 +78,9 @@ using Uint16 = uint16_t;
 using Int64 = int64_t;
 using Uint64 = uint64_t;
 
+constexpr auto Int64Min = std::numeric_limits<int>::min();
+constexpr auto Int64Max = std::numeric_limits<int>::max();
+
 constexpr std::int64_t operator""_int64(unsigned long long v) {
     return static_cast<std::int64_t>(v);
 }
@@ -656,6 +659,15 @@ class Logger {
 
     Logger &operator<<(Point3<int> c) {
         printf("(%d, %d, %d)", c.x, c.y, c.z);
+        return *this;
+    }
+
+    template <typename T> Logger &operator<<(Point<T> c) {
+        printf("(");
+        *this << c.x;
+        printf(", ");
+        *this << c.y;
+        printf(")");
         return *this;
     }
 

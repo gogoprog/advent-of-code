@@ -2,6 +2,96 @@
 
 struct Context {
 
+    using Range = Coord64;
+
+    using Ranges = Vector<Range>;
+
+    struct Instruction {
+
+        enum class Type {
+            Addition,
+            Substraction,
+        };
+
+        enum class Condition { None, Greater, Lesser };
+
+        Type type;
+        Condition condition{Condition::None};
+        Int64 a;
+        Int64 b;
+
+        Int64 process(Int64 acc) const {
+            switch (condition) {
+                case Condition::None:
+                    break;
+                case Condition::Greater:
+                    if (acc <= b)
+                        return acc;
+                    break;
+                case Condition::Lesser:
+                    if (acc >= b)
+                        return acc;
+                    break;
+            }
+
+            switch (type) {
+                case Type::Addition:
+                    return acc + a;
+                case Type::Substraction:
+                    return a - acc;
+            }
+
+            assert(false);
+            return 0;
+        }
+
+        void revert(Ranges &ranges) const {
+
+            auto copy = ranges;
+
+            switch (type) {
+                case Type::Addition:
+                    for (auto &range : ranges) {
+                        range.x -= a;
+                        range.y -= a;
+                    }
+                    break;
+                case Type::Substraction:
+                    for (auto &range : ranges) {
+                        range.x = a - range.x;
+                        range.y = a - range.y;
+                    }
+                    break;
+            }
+
+            return;
+
+            int o = 0;
+
+            switch (condition) {
+                case Condition::None:
+                    break;
+                case Condition::Greater: {
+                    for (auto &r : copy) {
+
+                        if (b - 0 < r.y)
+                            r.y = b - o;
+                        ranges.push_back(r);
+                    }
+                } break;
+                case Condition::Lesser: {
+                    for (auto &r : copy) {
+
+                        if (b + o > r.x)
+                            r.x = b + o;
+                        ranges.push_back(r);
+                    }
+                } break;
+            }
+        }
+    };
+
+    Vector<Instruction> instructions;
     Vector<Function<Int64(Int64)>> funcs;
 
     void parse(auto lines) {
@@ -20,14 +110,21 @@ struct Context {
             auto part7 = parts | rv::get7;
             auto part8 = parts | rv::get8;
 
+            Instruction instr;
+
             if (part2 == "acc") {
                 if (part3 == "+") {
                     auto p1 = part4 | rv::to_int;
 
+                    instr.type = Instruction::Type::Addition;
+                    instr.a = p1;
+
                     if (part5 == "if") {
                         auto p2 = part8 | rv::to_int;
+                        instr.b = p2;
 
                         if (part7 == "<") {
+                            instr.condition = Instruction::Condition::Lesser;
                             auto func = [=](auto acc) {
                                 if (acc < p2)
                                     acc += p1;
@@ -35,6 +132,7 @@ struct Context {
                             };
                             funcs.push_back(func);
                         } else {
+                            instr.condition = Instruction::Condition::Greater;
                             auto func = [=](auto acc) {
                                 if (acc > p2)
                                     acc += p1;
@@ -51,10 +149,17 @@ struct Context {
             } else {
                 auto p1 = part2 | rv::to_int;
 
+                instr.type = Instruction::Type::Substraction;
+                instr.a = p1;
+
                 if (part5 == "if") {
                     auto p2 = part8 | rv::to_int;
 
+                    instr.b = p2;
+
                     if (part7 == "<") {
+
+                        instr.condition = Instruction::Condition::Lesser;
                         auto func = [=](auto acc) {
                             if (acc < p2)
                                 acc = p1 - acc;
@@ -62,6 +167,8 @@ struct Context {
                         };
                         funcs.push_back(func);
                     } else {
+
+                        instr.condition = Instruction::Condition::Greater;
                         auto func = [=](auto acc) {
                             if (acc > p2)
                                 acc = p1 - acc;
@@ -75,14 +182,20 @@ struct Context {
                     funcs.push_back(func);
                 }
             }
+
+            instructions.push_back(instr);
         }
     }
 
     Int64 run(Int64 v) const {
         Int64 acc = v;
 
-        for (auto func : funcs) {
-            acc = func(acc);
+        // for (auto func : funcs) {
+        //     acc = func(acc);
+        // }
+
+        for (auto &instr : instructions) {
+            acc = instr.process(acc);
         }
 
         return acc;
@@ -99,10 +212,30 @@ struct Context {
     void part2(auto lines) {
         auto result{0_int64};
 
-        for (Int64 i = -200000000; i < 200000000; ++i) {
+        Vector<Range> ranges;
 
-            if(run(i) == 2026) {
-                result++;
+        ranges.push_back({2026, 2026});
+
+        int test = 2;
+
+        for (int i = instructions.size() - 1; i >= 0; --i) {
+
+            log << i << "-------------------" << endl;
+            instructions[i].revert(ranges);
+            log << ranges << endl;
+
+            if (i <= instructions.size() - test)
+                break;
+        }
+
+        for (auto &r : ranges) {
+
+            for (int c = 0; c < 2; c++) {
+                Int64 acc = r[c];
+                for (int i = instructions.size() - test - 1; i < instructions.size(); ++i) {
+                    acc = instructions[i].process(acc);
+                }
+                log << acc << endl;
             }
         }
 
@@ -124,6 +257,6 @@ void process(const char *filename) {
 
 int main() {
     process("sample.txt");
-    process("input.txt");
+    // process("input.txt");
     return 0;
 }
